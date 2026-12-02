@@ -1,4 +1,4 @@
-/* Animated turbofan cutaway on a <canvas>, shared by the Engine animation tab and the game.
+/* Animated turbofan cutaway on a <canvas>, shared by the Steady-state steady flow tab and the game.
    const cw = createCutaway(canvas, geo);  cw.draw(cur, dtReal, textLines)
    cur: {n1, n2, n3 (rpm), T013, T025, T03, T04, tgt, T05 (K), flow (fraction of design)} */
 function createCutaway(cv, D, opts) {

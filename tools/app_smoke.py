@@ -4,7 +4,7 @@ uses the `websockets` client, which ships with Streamlit).
     streamlit run app.py --server.headless true --server.port 8599   (in another terminal)
     python tools/app_smoke.py [--url http://localhost:8599] [--out tools/app_game.png]
 
-Opens the Transient tab, starts the mission with real key presses (Enter, S, F), waits, and
+Opens the Cruise test tab, starts the mission with real key presses (Enter, S, F), waits, and
 saves a screenshot. Reports whether the game reacted to the keys."""
 import argparse
 import asyncio
@@ -68,9 +68,9 @@ async def main(url, out):
         await cdp.call("Page.navigate", url=url)
         for _ in range(60):
             await asyncio.sleep(0.5)
-            if await cdp.js("[...document.querySelectorAll('[role=tab]')].some(b => b.innerText.includes('Transient'))") and                     await cdp.js("!!document.querySelector('iframe')"):
+            if await cdp.js("[...document.querySelectorAll('[role=tab]')].some(b => b.innerText.includes('Cruise test'))") and                     await cdp.js("!!document.querySelector('iframe')"):
                 break
-        tab = await cdp.js("(() => { const b = [...document.querySelectorAll('[role=tab]')].find(b => b.innerText.includes('Transient')); "
+        tab = await cdp.js("(() => { const b = [...document.querySelectorAll('[role=tab]')].find(b => b.innerText.includes('Cruise test')); "
                            "b.scrollIntoView(); const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()")
         for t in ("mousePressed", "mouseReleased"):
             await cdp.call("Input.dispatchMouseEvent", type=t, x=tab[0], y=tab[1], button="left", clickCount=1)

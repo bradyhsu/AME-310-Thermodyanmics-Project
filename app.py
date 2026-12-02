@@ -89,45 +89,12 @@ with st.expander("How to meet the TGT limit", expanded=(r.tgt - 273.15) > 900):
                    "makes the HP/IP turbines extract more work. Bypass ratio, fan diameter and turbine stage count do not change it. "
                    "Other practical levers: reduce thrust setting, take off at lower ambient temperature, or derate.")
 
-t0, t1, t2, t3, t4 = st.tabs(["Engine animation", "Cycle diagrams", "First law by component", "Performance and shaft speeds", "Transient"])
+t0, t1, t2 = st.tabs(["Steady-state steady flow", "Cycle diagrams and first law", "Cruise test"])
 with t0:
     st.iframe(engine_html(inp, r), height=HEIGHT + 10)
     st.caption("Live cutaway of the steady operating point. Rotor speeds (slow motion), gas colour and the readouts follow your sliders. "
-               "Blue = cold, red = hot. Run the Transient tab to watch a throttle move.")
-
-with t1:
-    real, marks = cycle_points(r)
-    ideal, imarks = ideal_points(inp, r)
-    c1, c2 = st.columns(2)
-    for col, title, fx, fy, xl, yl, logy in [
-        (c1, "T-s diagram", s_of, lambda T, p: T, "Entropy s (J/kg.K, relative)", "Temperature (K)", False),
-        (c2, "p-v diagram", lambda T, p: v_of(T, p), lambda T, p: p / 1e3, "Specific volume v (m3/kg)", "Pressure (kPa)", True)]:
-        fig, ax = plt.subplots(figsize=(6, 4.4))
-        ax.plot([fx(*q) for q in ideal], [fy(*q) for q in ideal], "--", lw=1.4, label="Ideal Brayton")
-        ax.plot([fx(*q) for q in real], [fy(*q) for q in real], lw=2.2, label="Real engine")
-        for n, q in marks.items():
-            ax.plot(fx(*q), fy(*q), "ko", ms=4); ax.annotate(n, (fx(*q), fy(*q)), xytext=(4, 4), textcoords="offset points")
-        if logy:
-            ax.set_xscale("log"); ax.set_yscale("log")
-        ax.set_xlabel(xl); ax.set_ylabel(yl); ax.set_title(title); ax.grid(alpha=.3, which="both"); ax.legend()
-        col.pyplot(fig)
-        plt.close(fig)
-    st.caption("States: 0 ambient, 02 inlet exit, 013 fan, 025 IPC exit, 03 HPC exit, 04 TET, 05 LPT exit, 9 core nozzle exit. "
-               "Plotted with air constants (R = 287 J/kg.K, cp = 1005 J/kg.K); v = RT/p. "
-               "The ideal cycle uses the same inlet total conditions, OPR and TET with no losses.")
-
-with t2:
-    st.markdown("Steady-flow energy equation for each component: **q − w = Δh + ΔKE** (w = work out of the gas). "
-                "Efficiencies enter as extra shaft work in compressors, lost work in turbines and reduced "
-                "kinetic energy in nozzles. Values in kJ per kg of the stream through the component.")
-    rows = energy_table(inp, r)
-    st.dataframe([{"Component": x["Component"], "q": x["q"], "w": x["w"], "Δh": x["dh"], "ΔKE": x["dKE"],
-                   "Isentropic eff.": x["eta_s"], "Lost work T0·s_gen": x["lost"], "q−w−Δh−ΔKE": x["residual"]}
-                  for x in rows], width="stretch", hide_index=True)
-    st.caption("Lost work = T0 · entropy generated (compressors, turbines, burner pressure drop) or the kinetic energy "
-               "short of ideal expansion (nozzles). The residual column checks that the first law closes.")
-
-with t3:
+               "Blue = cold, red = hot. Fly the Cruise test tab to see the engine respond over a whole flight.")
+    st.subheader("Performance")
     c = st.columns(4)
     c[0].metric("Net thrust", f"{r.thrust/1e3:.1f} kN")
     c[1].metric("TSFC", f"{r.tsfc:.2f} g/kN.s")
@@ -155,7 +122,38 @@ with t3:
                "calibrated so the XWB-84 take-off case reproduces its certified speeds (N1 99.1%, N2 100%, N3 97.4%). "
                "Reference 100% speeds: 2700 / 8200 / 12600 rpm. Treat other engine sizes as estimates.")
 
-with t4:
+with t1:
+    real, marks = cycle_points(r)
+    ideal, imarks = ideal_points(inp, r)
+    c1, c2 = st.columns(2)
+    for col, title, fx, fy, xl, yl, logy in [
+        (c1, "T-s diagram", s_of, lambda T, p: T, "Entropy s (J/kg.K, relative)", "Temperature (K)", False),
+        (c2, "p-v diagram", lambda T, p: v_of(T, p), lambda T, p: p / 1e3, "Specific volume v (m3/kg)", "Pressure (kPa)", True)]:
+        fig, ax = plt.subplots(figsize=(6, 4.4))
+        ax.plot([fx(*q) for q in ideal], [fy(*q) for q in ideal], "--", lw=1.4, label="Ideal Brayton")
+        ax.plot([fx(*q) for q in real], [fy(*q) for q in real], lw=2.2, label="Real engine")
+        for n, q in marks.items():
+            ax.plot(fx(*q), fy(*q), "ko", ms=4); ax.annotate(n, (fx(*q), fy(*q)), xytext=(4, 4), textcoords="offset points")
+        if logy:
+            ax.set_xscale("log"); ax.set_yscale("log")
+        ax.set_xlabel(xl); ax.set_ylabel(yl); ax.set_title(title); ax.grid(alpha=.3, which="both"); ax.legend()
+        col.pyplot(fig)
+        plt.close(fig)
+    st.caption("States: 0 ambient, 02 inlet exit, 013 fan, 025 IPC exit, 03 HPC exit, 04 TET, 05 LPT exit, 9 core nozzle exit. "
+               "Plotted with air constants (R = 287 J/kg.K, cp = 1005 J/kg.K); v = RT/p. "
+               "The ideal cycle uses the same inlet total conditions, OPR and TET with no losses.")
+    st.subheader("First law by component")
+    st.markdown("Steady-flow energy equation for each component: **q − w = Δh + ΔKE** (w = work out of the gas). "
+                "Efficiencies enter as extra shaft work in compressors, lost work in turbines and reduced "
+                "kinetic energy in nozzles. Values in kJ per kg of the stream through the component.")
+    rows = energy_table(inp, r)
+    st.dataframe([{"Component": x["Component"], "q": x["q"], "w": x["w"], "Δh": x["dh"], "ΔKE": x["dKE"],
+                   "Isentropic eff.": x["eta_s"], "Lost work T0·s_gen": x["lost"], "q−w−Δh−ΔKE": x["residual"]}
+                  for x in rows], width="stretch", hide_index=True)
+    st.caption("Lost work = T0 · entropy generated (compressors, turbines, burner pressure drop) or the kinetic energy "
+               "short of ideal expansion (nozzles). The residual column checks that the first law closes.")
+
+with t2:
     st.markdown("**Flight-cycle challenge.** Fly one full engine cycle on a twin-engine wide-body powered by the engine "
                 "in the sidebar: start-up, taxi, take-off, climb, cruise, descent, landing and shutdown. You control the "
                 "engines (starter, fuel switch, thrust lever, reversers). The autopilot flies the path. The charts plot "
