@@ -280,19 +280,22 @@ def game_tab():
                 "in the sidebar: start-up, taxi, take-off, climb, cruise, descent, landing and shutdown. You control the "
                 "engines (starter, fuel switch, thrust lever, reversers). The autopilot flies the path. The charts plot "
                 "live as the mission plays out.")
-    g = st.columns(3)
+    g = st.columns(4)
     g_isa = g[0].slider("Day temperature (ISA offset, K)", -20, 25, 0, 5, key="g_isa",
                         help="Hot days raise TGT for the same lever position, so you may have to derate.")
     g_tow = g[1].slider("Take-off mass (t)", 180, 280, 220, 10, key="g_tow",
                         help="Heavier means a longer take-off roll, a slower climb and a lower ceiling.")
     g_fl = g[2].select_slider("Cruise level", [290, 310, 330, 350, 370, 390, 410], 350, key="g_fl",
                               format_func=lambda v: f"FL{v}")
+    g_h = g[3].select_slider("Window height (px)", [1000, 1150, 1350, 1500, 1700], 1350, key="g_h",
+                             help="The game fills this window. Use a taller window on a big screen, a shorter one on a laptop.")
     html = game_html(inp, dict(dISA=float(g_isa), tow=g_tow * 1000.0, cruiseFt=g_fl * 100.0))
     if html is None:
         st.error("This engine design does not solve at sea-level take-off conditions, so it cannot be flown. "
                  "Adjust the sidebar (it needs at least two HP compressor stages).")
     else:
-        st.iframe(html, height="content")
+        # A fixed height: the game page lays itself out to fill exactly this window.
+        st.iframe(html, height=int(g_h), tab_index=0)
     st.caption("Engine design (bypass ratio, fan pressure ratio, stages, fuel-air ratio, fan diameter, fuel) comes from the "
                "sidebar. The thrust lever's 100% is your sidebar fuel-air ratio at sea-level take-off. The sidebar's "
                "atmosphere and flight speed are not used here; the mission has its own. Changing any setting restarts "

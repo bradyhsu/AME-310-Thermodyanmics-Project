@@ -89,6 +89,29 @@ button:disabled { opacity: .4; cursor: default; }
 .kbd { border: 1px solid var(--axis); border-radius: 3px; padding: 0 4px; font-size: 11px; color: var(--text-primary); }
 .paused { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 28px; font-weight: 800; background: var(--surface-1); padding: 10px 24px; border-radius: 8px; border: 1px solid var(--border); z-index: 4; }
 .hint { color: var(--text-secondary); font-size: 11px; text-align: center; }
+
+/* ---- layout v2: fill the iframe, no dead space ---- */
+html, body { height: 100%; }
+body { overflow: auto; }
+#app { display: flex; flex-direction: column; height: 100vh; min-height: 1000px; }
+.main { flex: 0 0 auto; align-items: stretch; }
+.col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.panel.engine { display: flex; flex-direction: column; flex: 0 0 auto; }
+.panel.engine .feed { flex: 1 1 auto; height: auto; min-height: 66px; }
+.cycles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; flex: 1 1 auto; }
+.card { display: flex; flex-direction: column; min-height: 0; }
+.cycles .card canvas { flex: 1 1 0; height: 0; min-height: 190px; }
+.law { flex: 0 0 auto; }
+.lawwrap { overflow: visible; }
+#law { width: 100%; border-collapse: collapse; font-size: 11px; font-variant-numeric: tabular-nums; }
+#law th, #law td { padding: 2px 5px; text-align: right; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+#law th { color: var(--text-secondary); font-weight: 600; position: sticky; top: 0; background: var(--surface-1); }
+#law th:first-child, #law td:first-child { text-align: left; }
+#law td.dim { color: var(--text-secondary); }
+.charts { flex: 1 1 0; min-height: 360px; grid-template-rows: repeat(2, minmax(150px, 1fr)); }
+.charts .card canvas { flex: 1 1 0; height: 0; min-height: 110px; }
+.charts .card:last-child { grid-column: span 2; }
+@media (max-width: 900px) { .charts { grid-template-rows: none; grid-auto-rows: minmax(190px, auto); } .cycles { grid-template-columns: 1fr; } }
 </style></head>
 <body>
 <div id="app" class="viz-root" tabindex="0">
@@ -98,11 +121,16 @@ button:disabled { opacity: .4; cursor: default; }
       <span>Score <b id="score">0</b></span>
       <span>Mission time <b id="mtime">0:00</b></span>
       <span>Sim speed <b id="warp">×1</b></span>
+      <button id="b-brief" title="Open the mission briefing">Briefing</button>
     </div>
   </div>
   <div class="objective"><div class="ph-name" id="phname"></div><div id="objective"></div><div class="alerts" id="alerts"></div></div>
   <div class="main">
-    <div class="panel"><canvas id="cut"></canvas><div class="feed" id="feed"></div></div>
+    <div class="col">
+      <div class="panel engine"><canvas id="cut"></canvas><div class="feed" id="feed"></div></div>
+      <div class="cycles" id="cycles"></div>
+    </div>
+    <div class="col">
     <div class="panel cockpit">
       <div class="pfd">
         <div class="tile"><div class="l">Airspeed (IAS)</div><div class="v" id="t-ias">0 kt</div></div>
@@ -131,6 +159,8 @@ button:disabled { opacity: .4; cursor: default; }
         </div>
       </div>
       <div class="hint">Thrust lever: hold <span class="kbd">↑</span>/<span class="kbd">↓</span>, or <span class="kbd">PgUp</span>/<span class="kbd">PgDn</span> for ±10%. Click the game first so it receives your keys.</div>
+    </div>
+    <div class="card law"><h4>First law by component, live</h4><div class="sub" id="lawsub"></div><div class="lawwrap"><table id="law"></table></div></div>
     </div>
   </div>
   <div class="charts-bar">
@@ -332,9 +362,108 @@ class TsChart extends Plot {
   }
 }
 
+
+const vOf = (T, p) => Sim.R_A * T / p;
+class PvChart extends Plot {
+  constructor(card) {
+    super(card); this.ext = null;
+    card.querySelector('.legend').innerHTML = `<span><span class="sw" style="background:${CL.ref}"></span>Sea-level take-off design point</span>` +
+      `<span><span class="sw" style="background:${CL.s[0]}"></span>Engine now</span>`;
+    this.ref = ST_ORDER.map(k => [k, ...P.stations[k]]);
+  }
+  static path(st) {
+    const pts = [], seq = st.concat([st[0]]);
+    for (let k = 0; k < seq.length - 1; k++) {
+      const [, T1, p1] = seq[k], [, T2, p2] = seq[k + 1];
+      for (let j = 0; j <= 10; j++) { const u = j / 10, T = T1 * Math.pow(T2 / T1, u), p = p1 * Math.pow(p2 / p1, u); pts.push([vOf(T, p), p / 1000]); }
+    }
+    return pts;
+  }
+  draw(o) {
+    const [W, H] = this.size(), c = this.ctx; c.clearRect(0, 0, W, H);
+    const L = 50, R = 12, T = 8, B = 20, pw = W - L - R, ph = H - T - B;
+    const cur = [['0', o.T0, o.p0], ['02', o.T02, o.p02], ['013', o.T013, o.p013], ['025', o.T025, o.p025], ['03', o.T03, o.p03],
+      ['04', o.T04, o.p04], ['45', o.Tlp, o.plp], ['05', o.T05, o.p05], ['9', o.T9, o.p9]];
+    const rp = PvChart.path(this.ref), cp = PvChart.path(cur);
+    let ext = [0, 0];
+    for (const [v, p] of rp.concat(cp)) ext = [Math.max(ext[0], v), Math.max(ext[1], p)];
+    if (!this.ext) this.ext = ext; else this.ext = this.ext.map((v, k) => v + (ext[k] - v) * 0.08);
+    const vx = niceStep(this.ext[0] || 1, 4), py = niceStep(this.ext[1] || 1, 4);
+    const v1 = Math.ceil(this.ext[0] / vx) * vx, p1 = Math.ceil(this.ext[1] / py) * py;
+    const X = v => L + v / v1 * pw, Y = p => T + ph - p / p1 * ph;                      // linear axes, both from zero
+    c.font = '10px system-ui'; c.lineWidth = 1; c.textAlign = 'right'; c.textBaseline = 'middle';
+    for (let q = 0; q <= p1 + py / 2; q += py) { const y = Math.round(Y(q)) + .5; c.strokeStyle = CL.grid; c.beginPath(); c.moveTo(L, y); c.lineTo(L + pw, y); c.stroke(); c.fillStyle = CL.ink2; c.fillText(fmt(q), L - 6, y); }
+    c.textAlign = 'center'; c.textBaseline = 'top';
+    for (let q = 0; q <= v1 + vx / 2; q += vx) c.fillText(fmt(q, vx < 1 ? 1 : 0), X(q), T + ph + 5);
+    c.strokeStyle = CL.axis; c.beginPath(); c.moveTo(L, T + ph + .5); c.lineTo(L + pw, T + ph + .5); c.stroke();
+    c.lineJoin = 'round'; c.lineCap = 'round';
+    c.lineWidth = 1.5; c.strokeStyle = CL.ref; c.beginPath(); rp.forEach(([v, p], k) => k ? c.lineTo(X(v), Y(p)) : c.moveTo(X(v), Y(p))); c.stroke();
+    c.lineWidth = 2; c.strokeStyle = CL.s[0]; c.beginPath(); cp.forEach(([v, p], k) => k ? c.lineTo(X(v), Y(p)) : c.moveTo(X(v), Y(p))); c.stroke();
+    const dots = cur.map(([k, Tt, p]) => [k, X(vOf(Tt, p)), Y(p / 1000), Tt, p]);
+    for (const [k, x, y] of dots) { c.beginPath(); c.arc(x, y, 4, 0, 7); c.fillStyle = CL.s[0]; c.fill(); c.lineWidth = 2; c.strokeStyle = CL.surface; c.stroke(); }
+    c.fillStyle = CL.ink; c.textAlign = 'left'; c.textBaseline = 'bottom';
+    for (const [k, x, y] of dots) if (['03', '04', '05', '9'].includes(k)) c.fillText(k, x + 6, y - 2);
+    c.fillStyle = CL.ink2; c.textAlign = 'right'; c.fillText('v (m³/kg)', L + pw, T + ph - 2);
+    c.textAlign = 'left'; c.textBaseline = 'top'; c.fillText('p (kPa)', L + 4, T + 1);
+    if (this.hx !== null) {
+      let best = null, bd = 1e9; for (const d of dots) { const dd = Math.hypot(d[1] - this.hx, d[2] - this.hy); if (dd < bd) { bd = dd; best = d; } }
+      if (best && bd < 40) {
+        const [k, x, y, Tt, p] = best;
+        this.tooltip(x, y, `Station ${k}: ${ST_NAME[k]}`, [[null, `p = ${fmt(p / 1000, 1)} kPa`], [null, `v = ${fmt(vOf(Tt, p), 3)} m³/kg`], [null, `T = ${fmt(Tt)} K (${fmt(Tt - 273.15)} °C)`]], W, H);
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------- live first law by component (steady-flow balance at this instant)
+const LAW = { CPA: 1005, CPH: 1150, GA: 1.4, GH: 1.33 };
+function nozzleExitT(Tt, pt, g, p0, eta) {
+  const crit = Math.pow((g + 1) / 2, g / (g - 1));
+  if (pt <= p0) return Tt;
+  return pt / p0 >= crit ? Tt * 2 / (g + 1) : Tt * (1 - eta * (1 - Math.pow(p0 / pt, (g - 1) / g)));
+}
+function lawRows(o) {
+  const { CPA, CPH, GA, GH } = LAW, R = Sim.R_A, RH = CPH * (GH - 1) / GH, k = (GA - 1) / GA, kh = (GH - 1) / GH;
+  const B = P.mb / P.mc, T0 = o.T0;
+  const den = P.eta_b * P.lhv - CPH * o.T04, lit = o.T04 > o.T03 + 20 && den > 0;
+  const f = lit ? Math.max(0, (CPH * o.T04 - CPA * o.T03) / den) : 0;
+  const rows = [];
+  const comp = (name, Ta, pa, Tb, pb, m = 1) => {
+    const dh = CPA * (Tb - Ta) * m, id = CPA * Ta * (Math.pow(pb / pa, k) - 1) * m, sg = (CPA * Math.log(Tb / Ta) - R * Math.log(pb / pa)) * m;
+    return { name, q: 0, w: -dh, dh, dke: 0, eta: dh > 50 ? id / dh : null, lost: T0 * sg };
+  };
+  const turb = (name, Ta, pa, Tb, pb) => {
+    const dh = -(1 + f) * CPH * (Ta - Tb), id = (1 + f) * CPH * Ta * (1 - Math.pow(pb / pa, kh)), sg = (1 + f) * (CPH * Math.log(Tb / Ta) - RH * Math.log(pb / pa));
+    return { name, q: 0, w: -dh, dh, dke: 0, eta: id > 50 && lit ? -dh / id : null, lost: T0 * sg };
+  };
+  rows.push(comp('Fan (all flow)', o.T02, o.p02, o.T013, o.p013, 1 + B), comp('IPC', o.T013, o.p013, o.T025, o.p025), comp('HPC', o.T025, o.p025, o.T03, o.p03));
+  const qb = (1 + f) * CPH * o.T04 - CPA * o.T03;
+  rows.push({ name: 'Combustor', q: qb, w: 0, dh: qb, dke: 0, eta: lit ? P.eta_b : null, lost: T0 * R * Math.log(o.p03 / o.p04) });
+  rows.push(turb('HPT + IPT', o.T04, o.p04, o.Tlp, o.plp), turb('LPT', o.Tlp, o.plp, o.T05, o.p05));
+  const kc = (1 + f) * CPH * (o.T05 - o.T9), ic = o.p05 > o.p0 ? (1 + f) * CPH * o.T05 * (1 - Math.pow(o.p0 / o.p05, kh)) : 0;
+  rows.push({ name: 'Core nozzle', q: 0, w: 0, dh: -kc, dke: kc, eta: ic > 50 ? kc / ic : null, lost: Math.max(0, ic - kc) });
+  const T19 = nozzleExitT(o.T013, o.p013, GA, o.p0, P.eta_n), kf = B * CPA * (o.T013 - T19);
+  const idf = o.p013 > o.p0 ? B * CPA * o.T013 * (1 - Math.pow(o.p0 / o.p013, k)) : 0;
+  rows.push({ name: 'Fan nozzle (per kg core air)', q: 0, w: 0, dh: -kf, dke: kf, eta: idf > 50 ? kf / idf : null, lost: Math.max(0, idf - kf) });
+  return { rows, lit };
+}
+let lawTick = 0;
+function lawUpdate() {
+  if ((lawTick++) % 6) return;
+  const o = M.out, { rows, lit } = lawRows(o), k = v => fmt(v / 1000, Math.abs(v) < 9995 ? 1 : 0);
+  let worst = 0;
+  $('law').innerHTML = '<tr><th>Component</th><th>q</th><th>w</th><th>Δh</th><th>ΔKE</th><th>η<sub>s</sub></th><th>Lost</th></tr>' +
+    rows.map(r => { worst = Math.max(worst, Math.abs(r.q - r.w - r.dh - r.dke) / 1000);
+      return `<tr><td>${r.name}</td><td>${k(r.q)}</td><td>${k(r.w)}</td><td>${k(r.dh)}</td><td>${k(r.dke)}</td><td>${r.eta === null ? '–' : fmt(r.eta, 3)}</td><td>${k(r.lost)}</td></tr>`; }).join('');
+  const L = M.log[M.log.length - 1] || { lp: 0, ip: 0, hp: 0, cb: 0 };
+  $('lawsub').innerHTML = `kJ per kg of stream · q − w = Δh + ΔKE closes to ${fmt(worst, 1)} kJ/kg${lit ? '' : ' · <b style="color:#fbb315">not lit: no heat added</b>'}<br>` +
+    `Unsteady terms dE/dt: LP ${fmt(L.lp, 2)} · IP ${fmt(L.ip, 2)} · HP ${fmt(L.hp, 2)} · combustor ${fmt(L.cb, 2)} MW`;
+}
+
 // ---------------------------------------------------------------- EICAS gauges
 function drawEicas(cv, o, m) {
   const w = cv.clientWidth, h = cv.clientHeight, d = devicePixelRatio || 1, c = cv.getContext('2d');
+  if (w < 40 || h < 40) return;          // hidden or not laid out yet: arc() would get a negative radius and throw
   if (cv.width !== Math.round(w * d)) { cv.width = Math.round(w * d); cv.height = Math.round(h * d); }
   c.setTransform(d, 0, 0, d, 0, 0); c.clearRect(0, 0, w, h);
   const n1 = o.n[0] * P.w[0] / P.wref[0] * 100, n3 = o.n[2] * P.w[2] / P.wref[2] * 100, tgt = o.Tlp - 273.15, lim = m.tgtLimit();
@@ -360,15 +489,24 @@ function drawEicas(cv, o, m) {
 }
 
 // ---------------------------------------------------------------- game state & UI
-let M = null, view = 'phase', paused = false, shown = 'brief', lastEv = 0, keys = {}, ffBtn = false, brkBtn = false, frameNo = 0;
-const cw = createCutaway($('cut'), DATA.geo, { dark: true });
+let M = null, view = 'phase', paused = false, shown = 'none', lastEv = 0, keys = {}, ffBtn = false, brkBtn = false, frameNo = 0;
+let cw = null, cwW = 0;
+// Streamlit builds the iframe of an inactive tab hidden (0 px wide). The cutaway sizes its canvas when created, so it must be
+// rebuilt once the page has a real width, and again whenever that width changes.
+function ensureCutaway() {
+  const w = $('cut').clientWidth;
+  if (w > 0 && Math.abs(w - cwW) > 1) { try { cw = createCutaway($('cut'), DATA.geo, { dark: true }); cwW = w; } catch (e) { console.error(e); } }
+}
+ensureCutaway();
+if (window.ResizeObserver) new ResizeObserver(() => ensureCutaway()).observe($('cut'));
+addEventListener('resize', ensureCutaway);
 
 PH.forEach((p, k) => { const el = document.createElement('span'); el.className = 'chip'; el.id = 'ph' + k; el.textContent = p.short; $('phases').appendChild(el); });
 
-function card(title, sub) {
+function card(title, sub, parent = 'charts') {
   const el = document.createElement('div'); el.className = 'card';
   el.innerHTML = `<h4>${title}</h4><div class="sub">${sub}</div><div class="legend"></div><canvas></canvas>`;
-  $('charts').appendChild(el); return el;
+  $(parent).appendChild(el); return el;
 }
 const charts = [
   new TimeChart(card('Shaft speeds', 'Percent of Trent XWB 100% speed (2700 / 8200 / 12600 rpm)'),
@@ -382,11 +520,12 @@ const charts = [
   new TimeChart(card('Altitude', 'Flight profile, ft'),
     { unit: 'ft', dec: 0, zero: true, series: [{ key: 'alt', label: 'Altitude', color: CL.s[0] }] }),
 ];
-const ts = new TsChart(card('Live T–s diagram', 'Brayton cycle of the core right now (hover a station)'));
+const ts = new TsChart(card('Live T–s diagram', 'Brayton cycle of the core right now (hover a station)', 'cycles'));
+const pv = new PvChart(card('Live p–v diagram', 'Same cycle on plain linear axes (hover a station)', 'cycles'));
 
 function newMission() {
   M = new Sim.Mission(P, DATA.mission); lastEv = 0; paused = false; view = 'phase'; setView('phase');
-  $('lever').value = 0; $('feed').innerHTML = ''; ts.ext = null;
+  $('lever').value = 0; $('feed').innerHTML = ''; ts.ext = null; pv.ext = null;
 }
 function setView(w) { view = w; document.querySelectorAll('#win button').forEach(b => b.classList.toggle('on', b.dataset.w === w)); }
 document.querySelectorAll('#win button').forEach(b => b.onclick = () => setView(b.dataset.w));
@@ -397,6 +536,7 @@ $('b-start').onclick = () => M && M.toggleStarter();
 $('b-fuel').onclick = () => M && M.toggleFuel();
 $('b-rev').onclick = () => M && M.setRev(!M.ctl.rev);
 $('b-pause').onclick = () => togglePause();
+$('b-brief').onclick = () => briefing();
 $('b-idle').onclick = () => setLever(0);
 $('b-toga').onclick = () => setLever(1);
 for (const [id, set] of [['b-brk', v => brkBtn = v], ['b-ff', v => ffBtn = v]]) {
@@ -456,7 +596,7 @@ function briefing() {
       </table>
       <p>Long phases (climb, cruise, descent) run in accelerated time. The charts below plot every variable live as you fly.</p>
     </div></div>
-    <div class="actions"><button class="primary" id="go">Start mission <span class="kbd">Enter</span></button></div>`;
+    <div class="actions"><button class="primary" id="go">${M.t === 0 ? 'Start mission' : 'Resume mission'} <span class="kbd">Enter</span></button></div>`;
   $('go').onclick = startMission;
 }
 function startMission() { shown = 'none'; $('overlay').classList.add('hidden'); $('app').focus({ preventScroll: true }); }
@@ -478,7 +618,7 @@ function debrief() {
       ${pens.map(([k, v]) => `<tr><td>${k}</td><td class="n">−${fmt(v)}</td></tr>`).join('') || '<tr><td>None, clean flight</td><td></td></tr>'}
     </table><p>Grades: S ≥ 90%, A ≥ 80%, B ≥ 65%, C ≥ 50% of ${Sim.MAX_SCORE}.</p></div></div>
     <div class="actions"><button class="primary" id="again">Fly again</button><button id="csv">Download flight log (CSV)</button><button id="close">Inspect the charts</button></div>`;
-  $('again').onclick = () => { newMission(); briefing(); };
+  $('again').onclick = () => { newMission(); startMission(); };
   $('close').onclick = () => { $('overlay').classList.add('hidden'); shown = 'inspect'; };
   $('csv').onclick = () => {
     const cols = Object.keys(M.log[0]).filter(k => k !== 'pi');
@@ -493,7 +633,7 @@ const ICON = { info: '•', warn: '⚠', fail: '✖', score: '✓', phase: '▶'
 function pushFeed(e) {
   const d = document.createElement('div'); d.className = e.kind;
   d.innerHTML = `<span class="k">${ICON[e.kind] || '•'}</span>${fmtClock(e.t)}  ${e.msg}`;
-  $('feed').appendChild(d); while ($('feed').children.length > 5) $('feed').firstChild.remove();
+  $('feed').appendChild(d); while ($('feed').children.length > 9) $('feed').firstChild.remove();
 }
 function updateUI() {
   const o = M.out, ac = M.ac, a = M.air, c = M.ctl;
@@ -520,12 +660,25 @@ function drawCharts() {
   if (view === 'phase') t0 = marks[marks.length - 1].t; else if (view === 'recent') t0 = Math.max(0, now - 120);
   const t1 = view === 'phase' ? Math.max(now, t0 + 20) : view === 'recent' ? Math.max(now, 120) : Math.max(now, 30);
   for (const ch of charts) ch.draw(log, t0, t1, marks);
-  ts.draw(M.out);
+  ts.draw(M.out); pv.draw(M.out); lawUpdate();
 }
 
 let last = performance.now();
+function showErr(e) {
+  let b = document.getElementById('errbar');
+  if (!b) { b = document.createElement('div'); b.id = 'errbar'; b.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:99;background:#dc3c3d;color:#fff;padding:6px 10px;font:12px system-ui'; document.body.appendChild(b); }
+  b.textContent = 'Game error: ' + (e && e.message ? e.message : e);
+}
+const safe = fn => { try { fn(); } catch (err) { console.error(err); showErr(err); } };
 function loop(now) {
-  const dt = Math.min(0.1, (now - last) / 1000); last = now; frameNo++;
+  requestAnimationFrame(loop);            // reschedule FIRST: an exception in a frame must never stop the game
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  // A tab that is not showing (Streamlit keeps it mounted but hidden) has no size: do not simulate or draw until it is visible.
+  if (document.documentElement.clientWidth < 40 || document.documentElement.clientHeight < 40) return;
+  frameNo++;
+  safe(() => loopBody(dt));
+}
+function loopBody(dt) {
   if (M && shown === 'none' && !paused && M.status === 'play') {
     if (keys['arrowup']) setLever(M.ctl.lever + 0.35 * dt);
     if (keys['arrowdown']) setLever(M.ctl.lever - 0.35 * dt);
@@ -536,15 +689,18 @@ function loop(now) {
   if (M) {
     for (; lastEv < M.events.length; lastEv++) pushFeed(M.events[lastEv]);
     const o = M.out, rpm = k => o.n[k] * P.w[k] * 60 / (2 * Math.PI);
-    cw.draw({ n1: rpm(0), n2: rpm(1), n3: rpm(2), T013: o.T013, T025: o.T025, T03: o.T03, T04: o.T04, tgt: o.Tlp, T05: o.T05, flow: o.mt / P.mt },
-            paused || shown === 'brief' ? 0 : dt, []);
-    updateUI();
-    if (frameNo % 3 === 0 || shown !== 'none') drawCharts();
+    safe(ensureCutaway);
+    if (cw) safe(() => cw.draw({ n1: rpm(0), n2: rpm(1), n3: rpm(2), T013: o.T013, T025: o.T025, T03: o.T03, T04: o.T04, tgt: o.Tlp, T05: o.T05, flow: o.mt / P.mt },
+            paused || shown === 'brief' ? 0 : dt, []));
+    safe(updateUI);
+    if (frameNo % 3 === 0 || shown !== 'none') safe(drawCharts);
     if (M.status !== 'play' && shown === 'none') debrief();
   }
-  requestAnimationFrame(loop);
 }
-newMission(); briefing();
+newMission();
+// Start on the engine-start phase immediately. The briefing remains available
+// on demand; leaving it as a blocking first-load overlay made all controls look inert.
+$('overlay').classList.add('hidden');
 requestAnimationFrame(loop);
 </script>
 </body></html>

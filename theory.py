@@ -1,5 +1,6 @@
 """Theory content for the Theory tab: every equation and assumption used in the project.
 Each section has a plain-language text, the equations, and the place in the code."""
+import re
 import streamlit as st
 
 SECTIONS = [
@@ -181,6 +182,24 @@ Drag polar $C_D = 0.015 + 0.038\,C_L^2$, wing area 443 m², $C_L = \dfrac{W}{\tf
 ]
 
 
+_DISPLAY = re.compile(r"\$\$(.+?)\$\$", re.S)
+
+
+def render_equations(text: str):
+    """Show display equations ($$...$$) with st.latex, which renders them reliably (multi-line $$ blocks do not
+    always parse in st.markdown), and everything else, including inline $...$ maths, with st.markdown."""
+    pos = 0
+    for m in _DISPLAY.finditer(text):
+        chunk = text[pos:m.start()].strip()
+        if chunk:
+            st.markdown(chunk)
+        st.latex(" ".join(m.group(1).split()))
+        pos = m.end()
+    tail = text[pos:].strip()
+    if tail:
+        st.markdown(tail)
+
+
 def render_theory(mode: str):
     st.markdown("Every equation and assumption used in this project, in the order the engine is calculated. "
                 + ("Each section starts in plain language. Open **Show the equations** to see the maths."
@@ -190,8 +209,8 @@ def render_theory(mode: str):
         st.markdown(s["plain"])
         if mode == "Easy":
             with st.expander("Show the equations"):
-                st.markdown(s["eq"])
+                render_equations(s["eq"])
         else:
-            st.markdown(s["eq"])
+            render_equations(s["eq"])
             if mode == "Engineer" and s["code"]:
                 st.caption(f"Implemented in: `{s['code']}`")
